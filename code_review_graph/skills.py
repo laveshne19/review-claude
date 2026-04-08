@@ -11,6 +11,7 @@ import json
 import logging
 import platform
 import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -86,18 +87,32 @@ PLATFORMS: dict[str, dict[str, Any]] = {
 }
 
 
-def _build_server_entry(plat: dict[str, Any], key: str = "") -> dict[str, Any]:
-    """Build the MCP server entry for a platform."""
+def _build_server_command(
+    repo_target: str | None = None,
+) -> tuple[str, list[str]]:
+    """Build the command/args pair used to launch the MCP server."""
     if shutil.which("uvx"):
-        entry: dict[str, Any] = {
-            "command": "uvx",
-            "args": ["code-review-graph", "serve"],
-        }
+        command = "uvx"
+        args = ["code-review-graph", "serve"]
     else:
-        entry = {
-            "command": "code-review-graph",
-            "args": ["serve"],
-        }
+        command = "code-review-graph"
+        args = ["serve"]
+    if repo_target:
+        args.extend(["--repo", repo_target])
+    return command, args
+
+
+def _build_server_entry(
+    plat: dict[str, Any],
+    key: str = "",
+    repo_target: str | None = None,
+) -> dict[str, Any]:
+    """Build the MCP server entry for a platform."""
+    command, args = _build_server_command(repo_target=repo_target)
+    entry: dict[str, Any] = {
+        "command": command,
+        "args": args,
+    }
     if plat["needs_type"]:
         entry["type"] = "stdio"
     if key == "opencode":
@@ -105,10 +120,51 @@ def _build_server_entry(plat: dict[str, Any], key: str = "") -> dict[str, Any]:
     return entry
 
 
+def _install_claude_cli_config(
+    *,
+    server_name: str,
+    server_entry: dict[str, Any],
+    scope: str,
+    dry_run: bool = False,
+) -> str:
+    """Install Claude MCP config via the official Claude CLI."""
+    if not shutil.which("claude"):
+        raise RuntimeError(
+            "Claude CLI not found on PATH; cannot install user/project-scoped MCP config."
+        )
+
+    remove_cmd = ["claude", "mcp", "remove", "--scope", scope, server_name]
+    add_cmd = [
+        "claude", "mcp", "add-json", "--scope", scope,
+        server_name, json.dumps(server_entry, separators=(",", ":")),
+    ]
+
+    if dry_run:
+        print(f"  [dry-run] Claude Code: would run {' '.join(add_cmd)}")
+        return f"Claude Code ({scope})"
+
+    subprocess.run(
+        remove_cmd,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    subprocess.run(
+        add_cmd,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    print(f"  Claude Code: configured {scope}-scoped MCP server via Claude CLI")
+    return f"Claude Code ({scope})"
+
+
 def install_platform_configs(
     repo_root: Path,
     target: str = "all",
     dry_run: bool = False,
+    scope: str = "workspace",
+    repo_target: str | None = None,
 ) -> list[str]:
     """Install MCP config for one or all detected platforms.
 
@@ -116,6 +172,9 @@ def install_platform_configs(
         repo_root: Project root directory.
         target: Platform key or "all".
         dry_run: If True, print what would be done without writing.
+        scope: Install scope. "workspace" writes repo-local config files.
+               Claude also supports "local", "project", and "user" via CLI.
+        repo_target: Optional path or registry alias passed to `serve --repo`.
 
     Returns:
         List of platform names that were configured.
@@ -133,9 +192,23 @@ def install_platform_configs(
     configured: list[str] = []
 
     for key, plat in platforms_to_install.items():
+        if key == "claude" and scope != "workspace":
+            server_entry = _build_server_entry(
+                plat, key=key, repo_target=repo_target
+            )
+            configured.append(_install_claude_cli_config(
+                server_name="code-review-graph",
+                server_entry=server_entry,
+                scope=scope,
+                dry_run=dry_run,
+            ))
+            continue
+
         config_path: Path = plat["config_path"](repo_root)
         server_key = plat["key"]
-        server_entry = _build_server_entry(plat, key=key)
+        server_entry = _build_server_entry(
+            plat, key=key, repo_target=repo_target
+        )
 
         # Read existing config
         existing: dict[str, Any] = {}

@@ -36,6 +36,11 @@ The graph uses SQLite with WAL mode. If you see lock errors:
 - Check that `uvx code-review-graph serve` runs without errors
 - If using a custom `.mcp.json`, ensure it uses `"command": "uvx"` with `"args": ["code-review-graph", "serve"]`
 - Re-run `code-review-graph install` to regenerate the config
+- For a shared Claude setup across multiple workspaces, prefer:
+  `code-review-graph install --platform claude --scope user --alias <repo-name>`
+  and register the repo first with `code-review-graph register <path> --alias <repo-name>`
+- If Claude is running outside the indexed repository, either install the MCP
+  server with `--scope user --alias <repo-name>` or pass `repo_root` explicitly
 
 ## Windows / WSL
 
@@ -46,6 +51,13 @@ The graph uses SQLite with WAL mode. If you see lock errors:
 - If `uv` is not found after install, add `~/.cargo/bin` to your PATH
 - File watching (`code-review-graph watch`) may have delays on WSL1 due to filesystem event limitations; WSL2 is recommended
 - On Windows native (non-WSL), long path support may need to be enabled: `git config --system core.longpaths true`
+
+## MCP parameter quirks
+
+- Some MCP clients serialize numeric params as strings. `semantic_search_nodes`
+  and `cross_repo_search` now coerce string limits such as `"5"` automatically.
+- If results come back from the wrong repository, verify the server was started
+  with `serve --repo <alias-or-path>` or pass `repo_root` explicitly.
 
 ## Community detection requires igraph
 

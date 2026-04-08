@@ -8,6 +8,7 @@ from typing import Any
 
 from ..graph import GraphStore
 from ..search import hybrid_search
+from ._common import coerce_limit
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +49,7 @@ def list_repos_func() -> dict[str, Any]:
 def cross_repo_search_func(
     query: str,
     kind: str | None = None,
-    limit: int = 20,
+    limit: int | str = 20,
 ) -> dict[str, Any]:
     """Search across all registered repositories.
 
@@ -66,6 +67,7 @@ def cross_repo_search_func(
     from ..registry import Registry
 
     try:
+        limit = coerce_limit(limit, default=20)
         registry = Registry()
         repos = registry.list_repos()
         if not repos:

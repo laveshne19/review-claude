@@ -18,7 +18,9 @@ from code_review_graph.tools import (
     list_communities_func,
     list_flows,
     query_graph,
+    semantic_search_nodes,
 )
+from code_review_graph.tools._common import _resolve_repo_root, set_default_repo_root
 from code_review_graph.tools.build import build_or_update_graph
 from code_review_graph.tools.context import get_minimal_context
 
@@ -224,6 +226,39 @@ class TestTools:
         result = self.store.get_impact_radius(["/repo/MarkdownMsg.tsx"], max_depth=2)
         impacted_qns = {n.qualified_name for n in result["impacted_nodes"]}
         assert "/repo/BookWorkspace.tsx::BookWorkspace" in impacted_qns
+
+    def test_semantic_search_nodes_accepts_string_limit(self):
+        with patch("code_review_graph.tools.query._get_store") as mock_get_store:
+            mock_get_store.return_value = (self.store, Path("/repo"))
+            result = semantic_search_nodes(
+                query="login",
+                limit="5",
+                repo_root="/repo",
+            )
+
+        assert result["status"] == "ok"
+        assert any(r["name"] == "login" for r in result["results"])
+
+
+class TestRepoResolution:
+    def test_resolve_repo_root_uses_default_alias(self, tmp_path):
+        repo = tmp_path / "GrimoireScribe"
+        repo.mkdir()
+        (repo / ".git").mkdir()
+
+        with patch("code_review_graph.tools._common.Registry") as mock_registry_cls:
+            registry = mock_registry_cls.return_value
+            registry.find_by_alias.return_value = {
+                "path": str(repo.resolve()),
+                "alias": "grimoirescribe",
+            }
+            set_default_repo_root("grimoirescribe")
+            try:
+                resolved = _resolve_repo_root()
+            finally:
+                set_default_repo_root(None)
+
+        assert resolved == repo.resolve()
 
 
 class TestGetDocsSection:

@@ -46,6 +46,18 @@ code-review-graph install --platform cursor      # configure only Cursor
 code-review-graph install --platform claude-code  # configure only Claude Code
 ```
 
+For cross-repo Claude workflows, install a user-scoped MCP server once and
+point it at a registered repo alias:
+
+```bash
+code-review-graph register . --alias grimoirescribe
+code-review-graph install --platform claude --scope user --alias grimoirescribe
+```
+
+That uses the official `claude mcp add-json --scope user` flow under the hood,
+so any Claude workspace can reuse the same server without duplicating
+`.mcp.json` files.
+
 Requires Python 3.10+. For the best experience, install [uv](https://docs.astral.sh/uv/) (the MCP config will use `uvx` if available, otherwise falls back to the `code-review-graph` command directly).
 
 Then open your project and ask your AI assistant:
@@ -222,6 +234,7 @@ The blast-radius analysis never misses an actually impacted file (perfect recall
 ```bash
 code-review-graph install          # Auto-detect and configure all platforms
 code-review-graph install --platform <name>  # Target a specific platform
+code-review-graph install --platform claude --scope user --alias <name>  # Shared Claude MCP server
 code-review-graph build            # Parse entire codebase
 code-review-graph update           # Incremental update (changed files only)
 code-review-graph status           # Graph statistics
