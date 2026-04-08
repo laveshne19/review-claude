@@ -8,9 +8,8 @@ import time
 from typing import Any
 
 from ..incremental import full_build, incremental_update
+from ..postprocessing import run_post_processing
 from ._common import _get_store
-
-logger = logging.getLogger(__name__)
 
 
 def _run_postprocess(
@@ -38,7 +37,11 @@ def _run_postprocess(
         rows = store.get_nodes_without_signature()
         for row in rows:
             node_id, name, kind, params, ret = (
-                row[0], row[1], row[2], row[3], row[4],
+                row[0],
+                row[1],
+                row[2],
+                row[3],
+                row[4],
             )
             if kind in ("Function", "Test"):
                 sig = f"def {name}({params or ''})"
@@ -118,7 +121,8 @@ def _run_postprocess(
         warnings.append(f"Summary computation failed: {type(e).__name__}: {e}")
 
     store.set_metadata(
-        "last_postprocessed_at", time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "last_postprocessed_at",
+        time.strftime("%Y-%m-%dT%H:%M:%S"),
     )
     store.set_metadata("postprocess_level", postprocess)
 
@@ -134,9 +138,7 @@ def _compute_summaries(store: Any) -> None:
     # -- community_summaries --
     try:
         conn.execute("DELETE FROM community_summaries")
-        rows = conn.execute(
-            "SELECT id, name, size, dominant_language FROM communities"
-        ).fetchall()
+        rows = conn.execute("SELECT id, name, size, dominant_language FROM communities").fetchall()
         for r in rows:
             cid, cname, csize, clang = r[0], r[1], r[2], r[3]
             # Top 5 symbols by in+out edge count
@@ -159,6 +161,7 @@ def _compute_summaries(store: Any) -> None:
             purpose = ""
             if paths:
                 from os.path import commonprefix
+
                 prefix = commonprefix(paths)
                 if "/" in prefix:
                     purpose = prefix.rsplit("/", 1)[0].split("/")[-1] if "/" in prefix else ""
@@ -187,7 +190,8 @@ def _compute_summaries(store: Any) -> None:
             fcount = r[5]
             # Get entry point name
             ep_row = conn.execute(
-                "SELECT qualified_name FROM nodes WHERE id = ?", (ep_id,),
+                "SELECT qualified_name FROM nodes WHERE id = ?",
+                (ep_id,),
             ).fetchone()
             ep_name = ep_row[0] if ep_row else str(ep_id)
             # Compress path to entry + top 3 intermediate + exit
@@ -199,7 +203,8 @@ def _compute_summaries(store: Any) -> None:
                     # Pick up to 3 intermediate nodes
                     for nid in path_ids[1:4]:
                         nr = conn.execute(
-                            "SELECT name FROM nodes WHERE id = ?", (nid,),
+                            "SELECT name FROM nodes WHERE id = ?",
+                            (nid,),
                         ).fetchone()
                         if nr:
                             critical_path.append(nr[0])
@@ -214,8 +219,7 @@ def _compute_summaries(store: Any) -> None:
                 "INSERT OR REPLACE INTO flow_snapshots "
                 "(flow_id, name, entry_point, critical_path, criticality, "
                 "node_count, file_count) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (fid, fname, ep_name, _json.dumps(critical_path),
-                 crit, ncount, fcount),
+                (fid, fname, ep_name, _json.dumps(critical_path), crit, ncount, fcount),
             )
     except sqlite3.OperationalError:
         pass
@@ -225,24 +229,32 @@ def _compute_summaries(store: Any) -> None:
         conn.execute("DELETE FROM risk_index")
         # Per-node risk: caller_count, test coverage, security keywords
         nodes = conn.execute(
-            "SELECT id, qualified_name, name FROM nodes "
-            "WHERE kind IN ('Function', 'Class', 'Test')"
+            "SELECT id, qualified_name, name FROM nodes WHERE kind IN ('Function', 'Class', 'Test')"
         ).fetchall()
         security_kw = {
-            "auth", "login", "password", "token", "session", "crypt",
-            "secret", "credential", "permission", "sql", "execute",
+            "auth",
+            "login",
+            "password",
+            "token",
+            "session",
+            "crypt",
+            "secret",
+            "credential",
+            "permission",
+            "sql",
+            "execute",
         }
         for n in nodes:
             nid, qn, name = n[0], n[1], n[2]
             # Count callers
             caller_count = conn.execute(
-                "SELECT COUNT(*) FROM edges WHERE target_qualified = ? "
-                "AND kind = 'CALLS'", (qn,),
+                "SELECT COUNT(*) FROM edges WHERE target_qualified = ? AND kind = 'CALLS'",
+                (qn,),
             ).fetchone()[0]
             # Test coverage
             tested = conn.execute(
-                "SELECT COUNT(*) FROM edges WHERE source_qualified = ? "
-                "AND kind = 'TESTED_BY'", (qn,),
+                "SELECT COUNT(*) FROM edges WHERE source_qualified = ? AND kind = 'TESTED_BY'",
+                (qn,),
             ).fetchone()[0]
             coverage = "tested" if tested > 0 else "untested"
             # Security relevance
@@ -333,8 +345,11 @@ def build_or_update_graph(
         # Pass changed_files for incremental flow/community detection
         changed = result.get("changed_files") if not full_rebuild else None
         warnings = _run_postprocess(
-            store, build_result, postprocess,
-            full_rebuild=full_rebuild, changed_files=changed,
+            store,
+            build_result,
+            postprocess,
+            full_rebuild=full_rebuild,
+            changed_files=changed,
         )
         if warnings:
             build_result["warnings"] = warnings
@@ -369,12 +384,15 @@ def run_postprocess(
     warnings: list[str] = []
 
     try:
-        # Signatures are always fast — run them
         try:
             rows = store.get_nodes_without_signature()
             for row in rows:
                 node_id, name, kind, params, ret = (
-                    row[0], row[1], row[2], row[3], row[4],
+                    row[0],
+                    row[1],
+                    row[2],
+                    row[3],
+                    row[4],
                 )
                 if kind in ("Function", "Test"):
                     sig = f"def {name}({params or ''})"
@@ -430,7 +448,8 @@ def run_postprocess(
                 warnings.append(f"Community detection failed: {type(e).__name__}: {e}")
 
         store.set_metadata(
-            "last_postprocessed_at", time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "last_postprocessed_at",
+            time.strftime("%Y-%m-%dT%H:%M:%S"),
         )
         result["summary"] = "Post-processing complete."
         if warnings:
