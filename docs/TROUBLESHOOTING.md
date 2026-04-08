@@ -41,6 +41,10 @@ The graph uses SQLite with WAL mode. If you see lock errors:
   and register the repo first with `code-review-graph register <path> --alias <repo-name>`
 - If Claude is running outside the indexed repository, either install the MCP
   server with `--scope user --alias <repo-name>` or pass `repo_root` explicitly
+- Verify the shared install with `claude mcp get code-review-graph` or
+  `claude mcp list`
+- Rebuild the target repo before switching Claude to it:
+  `code-review-graph build --repo <path>`
 
 ## Windows / WSL
 
@@ -58,6 +62,8 @@ The graph uses SQLite with WAL mode. If you see lock errors:
   and `cross_repo_search` now coerce string limits such as `"5"` automatically.
 - If results come back from the wrong repository, verify the server was started
   with `serve --repo <alias-or-path>` or pass `repo_root` explicitly.
+- If you use a shared Claude install, `repo_root` can be either the registered
+  alias or the absolute repository path.
 
 ## Community detection requires igraph
 
