@@ -54,7 +54,7 @@ Then open your project and ask your AI assistant:
 Build the code review graph for this project
 ```
 
-The initial build takes ~10 seconds for a 500-file project. After that, the graph updates automatically on every file edit and git commit.
+The initial build takes ~10 seconds for a 500-file project. After that, the graph updates automatically on every file edit and Claude Code `PostToolUse` event.
 
 ---
 
@@ -80,7 +80,7 @@ When a file changes, the graph traces every caller, dependent, and test that cou
 
 ### Incremental updates in < 2 seconds
 
-On every git commit or file save, a hook fires. The graph diffs changed files, finds their dependents via SHA-256 hash checks, and re-parses only what changed. A 2,900-file project re-indexes in under 2 seconds.
+On every file save or Claude Code `PostToolUse` event, a hook fires. The graph diffs changed files, finds their dependents via SHA-256 hash checks, and re-parses only what changed. A 2,900-file project re-indexes in under 2 seconds.
 
 <p align="center">
   <img src="diagrams/diagram4_incremental_update.png" alt="Incremental update flow: git commit triggers diff, finds dependents, re-parses only 5 files while 2,910 are skipped" width="90%" />
@@ -184,7 +184,7 @@ The blast-radius analysis never misses an actually impacted file (perfect recall
 | **Incremental updates** | Re-parses only changed files. Subsequent updates complete in under 2 seconds. |
 | **19 languages + notebooks** | Python, TypeScript/TSX, JavaScript, Vue, Go, Rust, Java, Scala, C#, Ruby, Kotlin, Swift, PHP, Solidity, C/C++, Dart, R, Perl, Lua, Jupyter/Databricks (.ipynb) |
 | **Blast-radius analysis** | Shows exactly which functions, classes, and files are affected by any change |
-| **Auto-update hooks** | Graph updates on every file edit and git commit without manual intervention |
+| **Auto-update hooks** | Graph updates on file edits and Claude Code tool-use events without manual intervention |
 | **Semantic search** | Optional vector embeddings via sentence-transformers, Google Gemini, or MiniMax |
 | **Interactive visualisation** | D3.js force-directed graph with edge-type toggles and search |
 | **Local storage** | SQLite file in `.code-review-graph/`. No external database, no cloud dependency. |

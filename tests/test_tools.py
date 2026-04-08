@@ -1,7 +1,11 @@
 """Tests for MCP tool functions."""
 
+import json
+import os
+import shutil
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 from code_review_graph.graph import GraphStore, _sanitize_name, node_to_dict
 from code_review_graph.parser import EdgeInfo, NodeInfo
@@ -13,18 +17,23 @@ from code_review_graph.tools import (
     get_flow,
     list_communities_func,
     list_flows,
+    query_graph,
 )
+from code_review_graph.tools.build import build_or_update_graph
+from code_review_graph.tools.context import get_minimal_context
 
 
 class TestTools:
     def setup_method(self):
-        self.tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-        self.store = GraphStore(self.tmp.name)
+        fd, path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        self.tmp_path = path
+        self.store = GraphStore(self.tmp_path)
         self._seed_data()
 
     def teardown_method(self):
         self.store.close()
-        Path(self.tmp.name).unlink(missing_ok=True)
+        Path(self.tmp_path).unlink(missing_ok=True)
 
     def _seed_data(self):
         """Seed the store with test data."""
@@ -148,6 +157,74 @@ class TestTools:
         assert len(edges) == 1
         assert edges[0].source_qualified == "/repo/main.py::process"
 
+    def test_query_graph_callers_of_returns_tsx_component_callers(self):
+        self.store.upsert_node(NodeInfo(
+            kind="File", name="/repo/MarkdownMsg.tsx", file_path="/repo/MarkdownMsg.tsx",
+            line_start=1, line_end=20, language="tsx",
+        ))
+        self.store.upsert_node(NodeInfo(
+            kind="Function", name="MarkdownMsg", file_path="/repo/MarkdownMsg.tsx",
+            line_start=1, line_end=10, language="tsx",
+        ))
+        self.store.upsert_node(NodeInfo(
+            kind="File", name="/repo/BookWorkspace.tsx", file_path="/repo/BookWorkspace.tsx",
+            line_start=1, line_end=40, language="tsx",
+        ))
+        self.store.upsert_node(NodeInfo(
+            kind="Function", name="BookWorkspace", file_path="/repo/BookWorkspace.tsx",
+            line_start=1, line_end=20, language="tsx",
+        ))
+        self.store.upsert_edge(EdgeInfo(
+            kind="CALLS",
+            source="/repo/BookWorkspace.tsx::BookWorkspace",
+            target="/repo/MarkdownMsg.tsx::MarkdownMsg",
+            file_path="/repo/BookWorkspace.tsx",
+            line=5,
+        ))
+        self.store.commit()
+
+        with patch("code_review_graph.tools.query._get_store") as mock_get_store:
+            mock_get_store.return_value = (self.store, Path("/repo"))
+            result = query_graph(
+                pattern="callers_of",
+                target="/repo/MarkdownMsg.tsx::MarkdownMsg",
+                repo_root="/repo",
+            )
+
+        assert result["status"] == "ok"
+        names = {r["name"] for r in result["results"]}
+        assert "BookWorkspace" in names
+
+    def test_impact_radius_marks_tsx_component_callers_as_impacted(self):
+        self.store.upsert_node(NodeInfo(
+            kind="File", name="/repo/MarkdownMsg.tsx", file_path="/repo/MarkdownMsg.tsx",
+            line_start=1, line_end=20, language="tsx",
+        ))
+        self.store.upsert_node(NodeInfo(
+            kind="Function", name="MarkdownMsg", file_path="/repo/MarkdownMsg.tsx",
+            line_start=1, line_end=10, language="tsx",
+        ))
+        self.store.upsert_node(NodeInfo(
+            kind="File", name="/repo/BookWorkspace.tsx", file_path="/repo/BookWorkspace.tsx",
+            line_start=1, line_end=40, language="tsx",
+        ))
+        self.store.upsert_node(NodeInfo(
+            kind="Function", name="BookWorkspace", file_path="/repo/BookWorkspace.tsx",
+            line_start=1, line_end=20, language="tsx",
+        ))
+        self.store.upsert_edge(EdgeInfo(
+            kind="CALLS",
+            source="/repo/BookWorkspace.tsx::BookWorkspace",
+            target="/repo/MarkdownMsg.tsx::MarkdownMsg",
+            file_path="/repo/BookWorkspace.tsx",
+            line=5,
+        ))
+        self.store.commit()
+
+        result = self.store.get_impact_radius(["/repo/MarkdownMsg.tsx"], max_depth=2)
+        impacted_qns = {n.qualified_name for n in result["impacted_nodes"]}
+        assert "/repo/BookWorkspace.tsx::BookWorkspace" in impacted_qns
+
 
 class TestGetDocsSection:
     """Tests for the get_docs_section tool."""
@@ -178,8 +255,10 @@ class TestFindLargeFunctions:
     """Tests for find_large_functions via direct store access."""
 
     def setup_method(self):
-        self.tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-        self.store = GraphStore(self.tmp.name)
+        fd, path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        self.tmp_path = path
+        self.store = GraphStore(self.tmp_path)
         # Create functions of various sizes
         self.store.upsert_node(NodeInfo(
             kind="File", name="/repo/big.py", file_path="/repo/big.py",
@@ -201,7 +280,7 @@ class TestFindLargeFunctions:
 
     def teardown_method(self):
         self.store.close()
-        Path(self.tmp.name).unlink(missing_ok=True)
+        Path(self.tmp_path).unlink(missing_ok=True)
 
     def test_finds_large_functions(self):
         results = self.store.get_nodes_by_size(min_lines=50, kind="Function")
@@ -298,7 +377,6 @@ class TestFlowTools:
 
     def teardown_method(self):
         self.store.close()
-        import shutil
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
 
     def _seed_data(self):
@@ -505,7 +583,6 @@ class TestCommunityTools:
 
     def teardown_method(self):
         self.store.close()
-        import shutil
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
 
     def _seed_data(self):
@@ -700,13 +777,9 @@ class TestBuildPostprocess:
         )
 
     def teardown_method(self):
-        import shutil
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_postprocess_none_produces_nodes_no_flows(self):
-        from unittest.mock import patch
-        from code_review_graph.tools.build import build_or_update_graph
-
         with patch(
             "code_review_graph.incremental.get_all_tracked_files",
             return_value=["sample.py"],
@@ -723,9 +796,6 @@ class TestBuildPostprocess:
         assert "fts_indexed" not in result
 
     def test_postprocess_minimal_has_fts_no_flows(self):
-        from unittest.mock import patch
-        from code_review_graph.tools.build import build_or_update_graph
-
         with patch(
             "code_review_graph.incremental.get_all_tracked_files",
             return_value=["sample.py"],
@@ -741,9 +811,6 @@ class TestBuildPostprocess:
         assert "communities_detected" not in result
 
     def test_postprocess_full_matches_default(self):
-        from unittest.mock import patch
-        from code_review_graph.tools.build import build_or_update_graph
-
         with patch(
             "code_review_graph.incremental.get_all_tracked_files",
             return_value=["sample.py"],
@@ -768,7 +835,6 @@ class TestGetMinimalContext:
         (self.root / ".git").mkdir()
         (self.root / ".code-review-graph").mkdir()
         # Create a small graph
-        import shutil
         db_path = self.root / ".code-review-graph" / "graph.db"
         self.store = GraphStore(str(db_path))
         self.store.upsert_node(NodeInfo(
@@ -783,12 +849,9 @@ class TestGetMinimalContext:
         self.store.close()
 
     def teardown_method(self):
-        import shutil
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_returns_required_keys(self):
-        from code_review_graph.tools.context import get_minimal_context
-
         result = get_minimal_context(
             task="explore codebase", repo_root=str(self.root),
         )
@@ -797,9 +860,6 @@ class TestGetMinimalContext:
         assert "next_tool_suggestions" in result
 
     def test_output_is_compact(self):
-        import json
-        from code_review_graph.tools.context import get_minimal_context
-
         result = get_minimal_context(
             task="review changes", repo_root=str(self.root),
         )
@@ -807,24 +867,18 @@ class TestGetMinimalContext:
         assert len(serialized) < 800
 
     def test_task_routing_review(self):
-        from code_review_graph.tools.context import get_minimal_context
-
         result = get_minimal_context(
             task="review PR #42", repo_root=str(self.root),
         )
         assert "detect_changes" in result["next_tool_suggestions"]
 
     def test_task_routing_debug(self):
-        from code_review_graph.tools.context import get_minimal_context
-
         result = get_minimal_context(
             task="debug login bug", repo_root=str(self.root),
         )
         assert "semantic_search_nodes" in result["next_tool_suggestions"]
 
     def test_task_routing_refactor(self):
-        from code_review_graph.tools.context import get_minimal_context
-
         result = get_minimal_context(
             task="refactor auth module", repo_root=str(self.root),
         )

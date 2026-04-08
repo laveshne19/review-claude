@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- JSX component invocations now emit synthetic `CALLS` edges for uppercase React-style tags such as `<MarkdownMsg />`
+
+### Changed
+- Claude Code hooks now use valid hook events only
+- Claude Code `PostToolUse` hook command is `code-review-graph update --skip-flows`
+
+### Fixed
+- Explicit UTF-8 reads/writes for installed skills and Claude settings on Windows
+- React caller/impact queries can now cross JSX component boundaries for common TSX/JSX usage
+
 ## [2.2.1] - 2026-04-07
 
 ### Added

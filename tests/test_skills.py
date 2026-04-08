@@ -87,7 +87,7 @@ class TestGenerateHooksConfig:
         hooks = config["hooks"]["PostToolUse"]
         assert len(hooks) >= 1
         assert hooks[0]["matcher"] == "Edit|Write|Bash"
-        assert "update" in hooks[0]["command"]
+        assert hooks[0]["command"] == "code-review-graph update --skip-flows"
         assert hooks[0]["timeout"] == 5000
 
     def test_has_session_start(self):
@@ -98,18 +98,14 @@ class TestGenerateHooksConfig:
         assert "status" in hooks[0]["command"]
         assert hooks[0]["timeout"] == 3000
 
-    def test_has_pre_commit(self):
+    def test_does_not_emit_invalid_pre_commit_hook(self):
         config = generate_hooks_config()
-        assert "PreCommit" in config["hooks"]
-        hooks = config["hooks"]["PreCommit"]
-        assert len(hooks) >= 1
-        assert "detect-changes" in hooks[0]["command"]
-        assert hooks[0]["timeout"] == 10000
+        assert "PreCommit" not in config["hooks"]
 
-    def test_has_all_three_hook_types(self):
+    def test_has_only_valid_hook_types(self):
         config = generate_hooks_config()
         hook_types = set(config["hooks"].keys())
-        assert hook_types == {"PostToolUse", "SessionStart", "PreCommit"}
+        assert hook_types == {"PostToolUse", "SessionStart"}
 
 
 class TestInstallHooks:
@@ -132,7 +128,7 @@ class TestInstallHooks:
         assert data["customSetting"] is True
         assert "PostToolUse" in data["hooks"]
         assert "SessionStart" in data["hooks"]
-        assert "PreCommit" in data["hooks"]
+        assert "PreCommit" not in data["hooks"]
 
     def test_creates_claude_directory(self, tmp_path):
         install_hooks(tmp_path)
