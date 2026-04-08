@@ -1,6 +1,7 @@
 """Tests for skills and hooks auto-install."""
 
 import json
+from pathlib import Path
 from unittest.mock import patch
 
 from code_review_graph.skills import (
@@ -79,32 +80,34 @@ class TestGenerateSkills:
 
 class TestGenerateHooksConfig:
     def test_returns_dict_with_hooks(self):
-        config = generate_hooks_config()
+        config = generate_hooks_config(Path("/repo"))
         assert "hooks" in config
 
     def test_has_post_tool_use(self):
-        config = generate_hooks_config()
+        config = generate_hooks_config(Path("/repo"))
         assert "PostToolUse" in config["hooks"]
         hooks = config["hooks"]["PostToolUse"]
         assert len(hooks) >= 1
         assert hooks[0]["matcher"] == "Edit|Write|Bash"
-        assert hooks[0]["command"] == "code-review-graph update --skip-flows"
-        assert hooks[0]["timeout"] == 5000
+        assert hooks[0]["hooks"][0]["type"] == "command"
+        assert hooks[0]["hooks"][0]["command"].endswith("--repo E:/repo")
+        assert hooks[0]["hooks"][0]["timeout"] == 5000
 
     def test_has_session_start(self):
-        config = generate_hooks_config()
+        config = generate_hooks_config(Path("/repo"))
         assert "SessionStart" in config["hooks"]
         hooks = config["hooks"]["SessionStart"]
         assert len(hooks) >= 1
-        assert "status" in hooks[0]["command"]
-        assert hooks[0]["timeout"] == 3000
+        assert hooks[0]["matcher"] == ""
+        assert hooks[0]["hooks"][0]["command"].endswith("--repo E:/repo")
+        assert hooks[0]["hooks"][0]["timeout"] == 3000
 
     def test_does_not_emit_invalid_pre_commit_hook(self):
-        config = generate_hooks_config()
+        config = generate_hooks_config(Path("/repo"))
         assert "PreCommit" not in config["hooks"]
 
     def test_has_only_valid_hook_types(self):
-        config = generate_hooks_config()
+        config = generate_hooks_config(Path("/repo"))
         hook_types = set(config["hooks"].keys())
         assert hook_types == {"PostToolUse", "SessionStart"}
 
