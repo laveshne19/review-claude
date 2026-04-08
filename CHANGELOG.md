@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- JSX component invocations now emit synthetic `CALLS` edges for uppercase React-style tags such as `<MarkdownMsg />`
+- `install --platform claude --scope user|project|local` now uses the Claude CLI for shared MCP setup
+- Grimoire-style JSX regression coverage for multi-call-site component usage and barrel exports
+
+### Changed
+- Claude Code hooks now use valid hook events only
+- Claude Code `PostToolUse` hook command is `code-review-graph update --skip-flows`
+- MCP tools now honor the server's default `--repo` target and resolve registered repo aliases through `repo_root`
+
+### Fixed
+- Explicit UTF-8 reads/writes for installed skills and Claude settings on Windows
+- React caller/impact queries can now cross JSX component boundaries for common TSX/JSX usage
+- `semantic_search_nodes` and `cross_repo_search` now accept stringified integer `limit` params from stricter MCP clients
+
 ## [2.2.1] - 2026-04-07
 
 ### Added

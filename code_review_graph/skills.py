@@ -11,6 +11,7 @@ import json
 import logging
 import platform
 import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -86,18 +87,32 @@ PLATFORMS: dict[str, dict[str, Any]] = {
 }
 
 
-def _build_server_entry(plat: dict[str, Any], key: str = "") -> dict[str, Any]:
-    """Build the MCP server entry for a platform."""
+def _build_server_command(
+    repo_target: str | None = None,
+) -> tuple[str, list[str]]:
+    """Build the command/args pair used to launch the MCP server."""
     if shutil.which("uvx"):
-        entry: dict[str, Any] = {
-            "command": "uvx",
-            "args": ["code-review-graph", "serve"],
-        }
+        command = "uvx"
+        args = ["code-review-graph", "serve"]
     else:
-        entry = {
-            "command": "code-review-graph",
-            "args": ["serve"],
-        }
+        command = "code-review-graph"
+        args = ["serve"]
+    if repo_target:
+        args.extend(["--repo", repo_target])
+    return command, args
+
+
+def _build_server_entry(
+    plat: dict[str, Any],
+    key: str = "",
+    repo_target: str | None = None,
+) -> dict[str, Any]:
+    """Build the MCP server entry for a platform."""
+    command, args = _build_server_command(repo_target=repo_target)
+    entry: dict[str, Any] = {
+        "command": command,
+        "args": args,
+    }
     if plat["needs_type"]:
         entry["type"] = "stdio"
     if key == "opencode":
@@ -105,10 +120,51 @@ def _build_server_entry(plat: dict[str, Any], key: str = "") -> dict[str, Any]:
     return entry
 
 
+def _install_claude_cli_config(
+    *,
+    server_name: str,
+    server_entry: dict[str, Any],
+    scope: str,
+    dry_run: bool = False,
+) -> str:
+    """Install Claude MCP config via the official Claude CLI."""
+    if not shutil.which("claude"):
+        raise RuntimeError(
+            "Claude CLI not found on PATH; cannot install user/project-scoped MCP config."
+        )
+
+    remove_cmd = ["claude", "mcp", "remove", "--scope", scope, server_name]
+    add_cmd = [
+        "claude", "mcp", "add-json", "--scope", scope,
+        server_name, json.dumps(server_entry, separators=(",", ":")),
+    ]
+
+    if dry_run:
+        print(f"  [dry-run] Claude Code: would run {' '.join(add_cmd)}")
+        return f"Claude Code ({scope})"
+
+    subprocess.run(
+        remove_cmd,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    subprocess.run(
+        add_cmd,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    print(f"  Claude Code: configured {scope}-scoped MCP server via Claude CLI")
+    return f"Claude Code ({scope})"
+
+
 def install_platform_configs(
     repo_root: Path,
     target: str = "all",
     dry_run: bool = False,
+    scope: str = "workspace",
+    repo_target: str | None = None,
 ) -> list[str]:
     """Install MCP config for one or all detected platforms.
 
@@ -116,6 +172,9 @@ def install_platform_configs(
         repo_root: Project root directory.
         target: Platform key or "all".
         dry_run: If True, print what would be done without writing.
+        scope: Install scope. "workspace" writes repo-local config files.
+               Claude also supports "local", "project", and "user" via CLI.
+        repo_target: Optional path or registry alias passed to `serve --repo`.
 
     Returns:
         List of platform names that were configured.
@@ -133,15 +192,29 @@ def install_platform_configs(
     configured: list[str] = []
 
     for key, plat in platforms_to_install.items():
+        if key == "claude" and scope != "workspace":
+            server_entry = _build_server_entry(
+                plat, key=key, repo_target=repo_target
+            )
+            configured.append(_install_claude_cli_config(
+                server_name="code-review-graph",
+                server_entry=server_entry,
+                scope=scope,
+                dry_run=dry_run,
+            ))
+            continue
+
         config_path: Path = plat["config_path"](repo_root)
         server_key = plat["key"]
-        server_entry = _build_server_entry(plat, key=key)
+        server_entry = _build_server_entry(
+            plat, key=key, repo_target=repo_target
+        )
 
         # Read existing config
         existing: dict[str, Any] = {}
         if config_path.exists():
             try:
-                existing = json.loads(config_path.read_text())
+                existing = json.loads(config_path.read_text(encoding="utf-8"))
             except (json.JSONDecodeError, OSError):
                 logger.warning("Invalid JSON in %s, will overwrite.", config_path)
                 existing = {}
@@ -176,7 +249,10 @@ def install_platform_configs(
             print(f"  [dry-run] {plat['name']}: would write {config_path}")
         else:
             config_path.parent.mkdir(parents=True, exist_ok=True)
-            config_path.write_text(json.dumps(existing, indent=2) + "\n")
+            config_path.write_text(
+                json.dumps(existing, indent=2) + "\n",
+                encoding="utf-8",
+            )
             print(f"  {plat['name']}: configured {config_path}")
 
         configured.append(plat["name"])
@@ -325,40 +401,49 @@ def generate_skills(repo_root: Path, skills_dir: Path | None = None) -> Path:
             "---\n\n"
             f"{skill['body']}\n"
         )
-        path.write_text(content)
+        path.write_text(content, encoding="utf-8")
         logger.info("Wrote skill: %s", path)
 
     return skills_dir
 
 
-def generate_hooks_config() -> dict[str, Any]:
+def generate_hooks_config(repo_root: Path) -> dict[str, Any]:
     """Generate Claude Code hooks configuration.
 
-    Returns a hooks config dict with PostToolUse, SessionStart, and
-    PreCommit hooks for automatic graph updates.
+    Returns a hooks config dict with Claude Code's valid hook events for
+    automatic graph updates.
 
     Returns:
         Dict with hooks configuration suitable for .claude/settings.json.
     """
+    repo_arg = repo_root.resolve().as_posix()
     return {
         "hooks": {
             "PostToolUse": [
                 {
                     "matcher": "Edit|Write|Bash",
-                    "command": "code-review-graph update --quiet --skip-flows",
-                    "timeout": 5000,
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": (
+                                f"code-review-graph update --skip-flows "
+                                f"--repo {repo_arg}"
+                            ),
+                            "timeout": 5000,
+                        }
+                    ],
                 },
             ],
             "SessionStart": [
                 {
-                    "command": "code-review-graph status --json",
-                    "timeout": 3000,
-                },
-            ],
-            "PreCommit": [
-                {
-                    "command": "code-review-graph detect-changes --brief",
-                    "timeout": 10000,
+                    "matcher": "",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": f"code-review-graph status --repo {repo_arg}",
+                            "timeout": 3000,
+                        }
+                    ],
                 },
             ],
         }
@@ -381,14 +466,17 @@ def install_hooks(repo_root: Path) -> None:
     existing: dict[str, Any] = {}
     if settings_path.exists():
         try:
-            existing = json.loads(settings_path.read_text())
+            existing = json.loads(settings_path.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError) as exc:
             logger.warning("Could not read existing %s: %s", settings_path, exc)
 
-    hooks_config = generate_hooks_config()
+    hooks_config = generate_hooks_config(repo_root)
     existing.update(hooks_config)
 
-    settings_path.write_text(json.dumps(existing, indent=2) + "\n")
+    settings_path.write_text(
+        json.dumps(existing, indent=2) + "\n",
+        encoding="utf-8",
+    )
     logger.info("Wrote hooks config: %s", settings_path)
 
 
@@ -445,7 +533,7 @@ def _inject_instructions(file_path: Path, marker: str, section: str) -> bool:
     """
     existing = ""
     if file_path.exists():
-        existing = file_path.read_text()
+        existing = file_path.read_text(encoding="utf-8")
 
     if marker in existing:
         logger.info("%s already contains instructions, skipping.", file_path.name)
@@ -453,7 +541,10 @@ def _inject_instructions(file_path: Path, marker: str, section: str) -> bool:
 
     separator = "\n" if existing and not existing.endswith("\n") else ""
     extra_newline = "\n" if existing else ""
-    file_path.write_text(existing + separator + extra_newline + section)
+    file_path.write_text(
+        existing + separator + extra_newline + section,
+        encoding="utf-8",
+    )
     logger.info("Appended MCP tools section to %s", file_path)
     return True
 

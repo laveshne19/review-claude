@@ -7,6 +7,9 @@ from typing import Any
 
 from ..graph import GraphStore
 from ..incremental import find_project_root, get_db_path
+from ..registry import Registry, resolve_repo
+
+_default_repo_root: str | None = None
 
 
 def _error_response(
@@ -78,9 +81,53 @@ def _validate_repo_root(path: Path) -> Path:
     return resolved
 
 
+def set_default_repo_root(repo_root: str | None) -> None:
+    """Set the MCP server's default repository root or alias."""
+    global _default_repo_root
+    _default_repo_root = repo_root
+
+
+def _resolve_repo_root(repo_root: str | None = None) -> Path:
+    """Resolve an explicit repo path/alias or fall back to the server default."""
+    if repo_root or _default_repo_root:
+        registry = Registry()
+        resolved = resolve_repo(
+            registry,
+            repo_root or _default_repo_root,
+            cwd=None,
+        )
+        if not resolved:
+            raise ValueError(
+                f"Unable to resolve repo_root '{repo_root or _default_repo_root}'. "
+                "Pass an absolute path or register an alias first."
+            )
+        return _validate_repo_root(Path(resolved))
+    return find_project_root()
+
+
+def coerce_limit(
+    limit: int | str,
+    *,
+    default: int,
+    minimum: int = 1,
+) -> int:
+    """Coerce MCP-delivered numeric params that may arrive as strings."""
+    if isinstance(limit, str):
+        limit = limit.strip()
+        if not limit:
+            return default
+        try:
+            limit = int(limit)
+        except ValueError as exc:
+            raise ValueError(f"limit must be an integer, got {limit!r}") from exc
+    if limit < minimum:
+        return minimum
+    return limit
+
+
 def _get_store(repo_root: str | None = None) -> tuple[GraphStore, Path]:
     """Resolve repo root and open the graph store."""
-    root = _validate_repo_root(Path(repo_root)) if repo_root else find_project_root()
+    root = _resolve_repo_root(repo_root)
     db_path = get_db_path(root)
     return GraphStore(db_path), root
 

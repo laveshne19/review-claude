@@ -97,6 +97,7 @@ def _print_banner() -> None:
 def _handle_init(args: argparse.Namespace) -> None:
     """Set up MCP config for detected AI coding platforms."""
     from .incremental import find_repo_root
+    from .registry import Registry
     from .skills import install_platform_configs
 
     repo_root = Path(args.repo) if args.repo else find_repo_root()
@@ -105,11 +106,29 @@ def _handle_init(args: argparse.Namespace) -> None:
 
     dry_run = getattr(args, "dry_run", False)
     target = getattr(args, "platform", "all") or "all"
+    scope = getattr(args, "scope", "workspace") or "workspace"
+    repo_target = None
     if target == "claude-code":
         target = "claude"
 
+    if scope != "workspace":
+        repo_target = str(repo_root.resolve())
+        alias = getattr(args, "alias", None)
+        if alias and not dry_run:
+            registry = Registry()
+            registry.register(str(repo_root), alias=alias)
+            repo_target = alias
+        elif alias:
+            repo_target = alias
+
     print("Installing MCP server config...")
-    configured = install_platform_configs(repo_root, target=target, dry_run=dry_run)
+    configured = install_platform_configs(
+        repo_root,
+        target=target,
+        dry_run=dry_run,
+        scope=scope,
+        repo_target=repo_target,
+    )
 
     if not configured:
         print("No platforms detected.")
@@ -193,6 +212,17 @@ def main() -> None:
         default="all",
         help="Target platform for MCP config (default: all detected)",
     )
+    install_cmd.add_argument(
+        "--scope",
+        choices=["workspace", "local", "project", "user"],
+        default="workspace",
+        help="Install scope. Use user/project/local for Claude CLI-managed MCP config.",
+    )
+    install_cmd.add_argument(
+        "--alias",
+        default=None,
+        help="Optional registry alias to use with user/project/local installs.",
+    )
 
     init_cmd = sub.add_parser(
         "init", help="Alias for install"
@@ -222,6 +252,17 @@ def main() -> None:
         ],
         default="all",
         help="Target platform for MCP config (default: all detected)",
+    )
+    init_cmd.add_argument(
+        "--scope",
+        choices=["workspace", "local", "project", "user"],
+        default="workspace",
+        help="Install scope. Use user/project/local for Claude CLI-managed MCP config.",
+    )
+    init_cmd.add_argument(
+        "--alias",
+        default=None,
+        help="Optional registry alias to use with user/project/local installs.",
     )
 
     # build

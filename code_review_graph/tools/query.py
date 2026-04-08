@@ -11,7 +11,7 @@ from ..graph import edge_to_dict, node_to_dict
 from ..hints import generate_hints, get_session
 from ..incremental import get_changed_files, get_db_path, get_staged_and_unstaged
 from ..search import hybrid_search
-from ._common import _BUILTIN_CALL_NAMES, _get_store
+from ._common import _BUILTIN_CALL_NAMES, _get_store, coerce_limit
 
 logger = logging.getLogger(__name__)
 
@@ -343,7 +343,7 @@ def query_graph(
 def semantic_search_nodes(
     query: str,
     kind: str | None = None,
-    limit: int = 20,
+    limit: int | str = 20,
     repo_root: str | None = None,
     context_files: list[str] | None = None,
     model: str | None = None,
@@ -369,6 +369,7 @@ def semantic_search_nodes(
     """
     store, root = _get_store(repo_root)
     try:
+        limit = coerce_limit(limit, default=20)
         results = hybrid_search(
             store, query, kind=kind, limit=limit, context_files=context_files,
             model=model,

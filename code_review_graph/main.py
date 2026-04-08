@@ -43,11 +43,10 @@ from .tools import (
     run_postprocess,
     semantic_search_nodes,
 )
+from .tools._common import set_default_repo_root
 
 # NOTE: Thread-safe for stdio MCP (single-threaded). If adding HTTP/SSE
 # transport with concurrent requests, replace with contextvars.ContextVar.
-_default_repo_root: str | None = None
-
 mcp = FastMCP(
     "code-review-graph",
     instructions=(
@@ -225,7 +224,7 @@ def get_review_context_tool(
 def semantic_search_nodes_tool(
     query: str,
     kind: Optional[str] = None,
-    limit: int = 20,
+    limit: int | str = 20,
     repo_root: Optional[str] = None,
     model: Optional[str] = None,
     detail_level: str = "standard",
@@ -304,7 +303,7 @@ def get_docs_section_tool(
     Args:
         section_name: The section to retrieve (e.g. "review-delta", "usage").
     """
-    return get_docs_section(section_name=section_name, repo_root=_default_repo_root)
+    return get_docs_section(section_name=section_name)
 
 
 @mcp.tool()
@@ -618,7 +617,7 @@ def list_repos_tool() -> dict:
 def cross_repo_search_tool(
     query: str,
     kind: Optional[str] = None,
-    limit: int = 20,
+    limit: int | str = 20,
 ) -> dict:
     """Search for code entities across all registered repositories.
 
@@ -689,8 +688,7 @@ def pre_merge_check(base: str = "HEAD~1") -> list[dict]:
 
 def main(repo_root: str | None = None) -> None:
     """Run the MCP server via stdio."""
-    global _default_repo_root
-    _default_repo_root = repo_root
+    set_default_repo_root(repo_root)
     mcp.run(transport="stdio")
 
 
