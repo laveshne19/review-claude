@@ -188,7 +188,8 @@ def main() -> None:
         "--platform",
         choices=[
             "claude", "claude-code", "cursor", "windsurf", "zed",
-            "continue", "opencode", "antigravity", "all",
+            "continue", "opencode", "antigravity",
+            "copilot", "copilot-cli", "all",
         ],
         default="all",
         help="Target platform for MCP config (default: all detected)",

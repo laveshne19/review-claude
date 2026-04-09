@@ -328,5 +328,5 @@ MIT. See [LICENSE](LICENSE).
 <br>
 <a href="https://code-review-graph.com">code-review-graph.com</a><br><br>
 <code>pip install code-review-graph && code-review-graph install</code><br>
-<sub>Works with Claude Code, Cursor, Windsurf, Zed, Continue, OpenCode, and Antigravity</sub>
+<sub>Works with Claude Code, Cursor, Windsurf, Zed, Continue, OpenCode, Antigravity, and GitHub Copilot</sub>
 </p>

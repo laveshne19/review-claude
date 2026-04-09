@@ -29,6 +29,28 @@ code-review-graph install --platform claude-code
 | **Zed** | `.zed/settings.json` |
 | **Continue** | `.continue/config.json` |
 | **OpenCode** | `.opencode/config.json` |
+| **GitHub Copilot (VS Code)** | `~/.config/Code/User/settings.json` |
+| **GitHub Copilot CLI** | `~/.config/github-copilot/mcp_servers.json` |
+
+### GitHub Copilot Setup
+
+If you use GitHub Copilot, configure the MCP server for your variant:
+
+**VS Code Extension or Copilot Chat:**
+```bash
+code-review-graph install --platform copilot
+```
+
+**Copilot CLI:**
+```bash
+code-review-graph install --platform copilot-cli
+```
+
+**Both variants:**
+```bash
+code-review-graph install
+```
+The tool auto-detects both Copilot variants and installs MCP configuration for each.
 
 ## Core Workflow
 
