@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from ..embeddings import EmbeddingStore, embed_all_nodes
-from ..incremental import get_db_path
+from ..incremental import get_data_dir, get_db_path
 from ._common import _get_store
 
 # ---------------------------------------------------------------------------
@@ -17,10 +17,17 @@ from ._common import _get_store
 def embed_graph(
     repo_root: str | None = None,
     model: str | None = None,
+    provider: str | None = None,
 ) -> dict[str, Any]:
     """Compute vector embeddings for all graph nodes to enable semantic search.
 
     Requires: ``pip install code-review-graph[embeddings]``
+    Default provider: local (sentence-transformers). Cloud providers available:
+    - "google": Google Gemini embeddings (requires GOOGLE_API_KEY)
+    - "minimax": MiniMax embeddings (requires MINIMAX_API_KEY)
+    
+    WARNING: Cloud providers send codebase content to third-party APIs.
+
     Default model: all-MiniLM-L6-v2. Override via ``model`` param or
     CRG_EMBEDDING_MODEL env var.
     Changing the model re-embeds all nodes automatically.
@@ -32,13 +39,26 @@ def embed_graph(
         model: Embedding model name (HuggingFace ID or local path).
                Falls back to CRG_EMBEDDING_MODEL env var, then
                all-MiniLM-L6-v2.
+        provider: Embedding provider ("local", "google", "minimax"). 
+                 Defaults to "local".
 
     Returns:
         Number of nodes embedded and total embedding count.
     """
     store, root = _get_store(repo_root)
     db_path = get_db_path(root)
-    emb_store = EmbeddingStore(db_path, model=model)
+    emb_store = EmbeddingStore(db_path, provider=provider, model=model)
+    
+    # Check for cloud provider and require confirmation
+    if emb_store.provider and not emb_store.provider.name.startswith("local:"):
+        provider_name = emb_store.provider.name.split(":")[0]
+        if not _confirm_cloud_usage(provider_name):
+            store.close()
+            return {
+                "status": "cancelled",
+                "error": f"Cloud embedding provider ({provider_name}) usage cancelled by user.",
+            }
+    
     try:
         if not emb_store.available:
             return {
@@ -65,6 +85,18 @@ def embed_graph(
     finally:
         emb_store.close()
         store.close()
+
+
+def _confirm_cloud_usage(provider_name: str) -> bool:
+    """Get user confirmation for cloud provider usage."""
+    try:
+        response = input(
+            f"WARNING: This will send codebase content to {provider_name} APIs. "
+            "Continue? (yes/no): "
+        ).strip().lower()
+        return response in ("yes", "y")
+    except (EOFError, KeyboardInterrupt):
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -158,8 +190,8 @@ def generate_wiki_func(
 
     [DOCS] Creates a wiki page for each detected community and an index
     page. Pages are written to ``.code-review-graph/wiki/`` inside the
-    repository. Only regenerates pages whose content has changed unless
-    force=True.
+    repository (or custom location via CRG_DATA_DIR environment variable).
+    Only regenerates pages whose content has changed unless force=True.
 
     Args:
         repo_root: Repository root path. Auto-detected if omitted.
@@ -172,7 +204,7 @@ def generate_wiki_func(
 
     store, root = _get_store(repo_root)
     try:
-        wiki_dir = root / ".code-review-graph" / "wiki"
+        wiki_dir = get_data_dir(root) / "wiki"
         result = generate_wiki(store, wiki_dir, force=force)
         total = (
             result["pages_generated"]
@@ -220,7 +252,7 @@ def get_wiki_page_func(
     from ..wiki import get_wiki_page
 
     _, root = _get_store(repo_root)
-    wiki_dir = root / ".code-review-graph" / "wiki"
+    wiki_dir = get_data_dir(root) / "wiki"
     content = get_wiki_page(wiki_dir, community_name)
     if content is None:
         return {
