@@ -1,12 +1,5 @@
 # Changelog
 
-## [2.1.1] - 2026-04-07
-
-### Added
-- **GitHub Copilot support**: MCP server integration for GitHub Copilot (VS Code), GitHub Copilot Chat, and GitHub Copilot CLI
-  - Auto-detects VS Code Copilot in `~/.config/Code/User/settings.json` or workspace `.vscode/settings.json`
-  - Supports GitHub Copilot CLI with config in `~/.config/github-copilot/mcp_servers.json`
-  - Two new platform options: `--platform copilot` (VS Code) and `--platform copilot-cli` (CLI)
 ## [2.2.1] - 2026-04-07
 
 ### Added

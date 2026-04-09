@@ -20,16 +20,14 @@ logger = logging.getLogger(__name__)
 # --- Multi-platform MCP install ---
 
 def _copilot_vscode_detected() -> bool:
-    """Check if VS Code with Copilot is installed."""
-    vscode_config = Path.home() / ".config" / "Code" / "User" / "settings.json"
-    if vscode_config.exists():
-        return True
-    workspace_config = Path.cwd() / ".vscode" / "settings.json"
-    if workspace_config.exists():
-        return True
-    vscode_server = Path.home() / ".vscode-server"
-    if vscode_server.exists():
-        return True
+    """Check if the GitHub Copilot VS Code extension is installed.
+
+    Checks for the Copilot extension directory rather than just VS Code
+    itself, to avoid injecting config for users who have VS Code but not Copilot.
+    """
+    extensions_dir = Path.home() / ".vscode" / "extensions"
+    if extensions_dir.exists():
+        return any(p.name.startswith("github.copilot-") for p in extensions_dir.iterdir())
     return False
 
 
@@ -38,6 +36,31 @@ def _copilot_cli_detected() -> bool:
     cli_config_primary = Path.home() / ".config" / "github-copilot"
     cli_config_alt = Path.home() / ".github-copilot"
     return cli_config_primary.exists() or cli_config_alt.exists()
+
+
+def _validate_copilot_vscode_settings(existing: dict[str, Any], config_path: Path) -> bool:
+    """Validate VS Code settings.json is safe to modify before writing.
+
+    VS Code's global settings.json is a critical file — a corrupt write
+    could break the entire editor. Only proceed if the file already exists
+    and contains a valid JSON object.
+    """
+    if not config_path.exists():
+        logger.warning(
+            "Copilot: VS Code settings.json not found at %s; skipping to avoid "
+            "creating an incomplete settings file. Open VS Code first.",
+            config_path,
+        )
+        return False
+    if not isinstance(existing, dict):
+        logger.warning(
+            "Copilot: %s has unexpected structure (not a JSON object); "
+            "skipping to avoid corrupting VS Code settings.",
+            config_path,
+        )
+        return False
+    return True
+
 
 
 def _zed_settings_path() -> Path:
@@ -111,6 +134,7 @@ PLATFORMS: dict[str, dict[str, Any]] = {
         "detect": _copilot_vscode_detected,
         "format": "object",
         "needs_type": True,
+        "validate": _validate_copilot_vscode_settings,
     },
     "copilot-cli": {
         "name": "GitHub Copilot CLI",
@@ -182,6 +206,10 @@ def install_platform_configs(
             except (json.JSONDecodeError, OSError):
                 logger.warning("Invalid JSON in %s, will overwrite.", config_path)
                 existing = {}
+
+        # Platform-specific pre-write safety check (e.g., VS Code settings.json)
+        if "validate" in plat and not plat["validate"](existing, config_path):
+            continue
 
         if plat["format"] == "array":
             arr = existing.get(server_key, [])
